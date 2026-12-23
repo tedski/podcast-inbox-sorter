@@ -202,6 +202,17 @@ func TempRel(srcRel, dstRel string) string {
 // rename; cross-filesystem moves copy to a hidden temp file, fsync, verify,
 // no-replace rename, then remove the source.
 func (m *Mover) Move(ctx context.Context, srcRoot, dstRoot *os.Root, srcRel, dstRel string) error {
+	return m.move(ctx, srcRoot, dstRoot, srcRel, dstRel, true)
+}
+
+// MoveNoMeta moves a file without changing its mode or ownership. It is used
+// for quarantining files into _failed/_conflicts, where a permission error on
+// chmod/chown must not prevent the file from being moved out of the inbox.
+func (m *Mover) MoveNoMeta(ctx context.Context, srcRoot, dstRoot *os.Root, srcRel, dstRel string) error {
+	return m.move(ctx, srcRoot, dstRoot, srcRel, dstRel, false)
+}
+
+func (m *Mover) move(ctx context.Context, srcRoot, dstRoot *os.Root, srcRel, dstRel string, applyMeta bool) error {
 	srcRel = filepath.ToSlash(filepath.Clean(srcRel))
 	dstRel = filepath.ToSlash(filepath.Clean(dstRel))
 	if !filepath.IsLocal(filepath.FromSlash(srcRel)) || !filepath.IsLocal(filepath.FromSlash(dstRel)) {
@@ -223,7 +234,7 @@ func (m *Mover) Move(ctx context.Context, srcRoot, dstRoot *os.Root, srcRel, dst
 		return err
 	}
 	if same {
-		if sfi.Mode().IsRegular() {
+		if applyMeta && sfi.Mode().IsRegular() {
 			if err := m.applyMetadata(srcRoot, srcRel); err != nil {
 				return err
 			}
@@ -233,7 +244,7 @@ func (m *Mover) Move(ctx context.Context, srcRoot, dstRoot *os.Root, srcRel, dst
 	if !sfi.Mode().IsRegular() {
 		return fmt.Errorf("cannot copy non-regular file %q across filesystems", srcRel)
 	}
-	return m.copyMove(ctx, srcRoot, dstRoot, srcRel, dstRel, sfi)
+	return m.copyMove(ctx, srcRoot, dstRoot, srcRel, dstRel, sfi, applyMeta)
 }
 
 func (m *Mover) rename(ctx context.Context, srcRoot, dstRoot *os.Root, srcRel, dstRel string) error {
@@ -266,7 +277,7 @@ func linkNoReplace(srcRoot, dstRoot *os.Root, srcRel, dstRel string) error {
 	return nil
 }
 
-func (m *Mover) copyMove(ctx context.Context, srcRoot, dstRoot *os.Root, srcRel, dstRel string, before os.FileInfo) error {
+func (m *Mover) copyMove(ctx context.Context, srcRoot, dstRoot *os.Root, srcRel, dstRel string, before os.FileInfo, applyMeta bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -303,8 +314,10 @@ func (m *Mover) copyMove(ctx context.Context, srcRoot, dstRoot *os.Root, srcRel,
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("close temp: %w", err)
 	}
-	if err := m.applyMetadata(dstRoot, tempRel); err != nil {
-		return err
+	if applyMeta {
+		if err := m.applyMetadata(dstRoot, tempRel); err != nil {
+			return err
+		}
 	}
 
 	// Verify size and that the source did not change during the copy.

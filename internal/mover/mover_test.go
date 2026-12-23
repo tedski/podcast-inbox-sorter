@@ -169,7 +169,7 @@ func TestCopyMoveFallback(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(out, filepath.FromSlash(tempRel)), []byte("stale"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.copyMove(context.Background(), inRoot, outRoot, "folder/ep.mp3", "Show/ep.mp3", sfi); err != nil {
+	if err := m.copyMove(context.Background(), inRoot, outRoot, "folder/ep.mp3", "Show/ep.mp3", sfi, true); err != nil {
 		t.Fatalf("copyMove: %v", err)
 	}
 	got, err := os.ReadFile(filepath.Join(out, "Show/ep.mp3"))
@@ -196,7 +196,7 @@ func TestCopyMoveFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	sfi2, _ := inRoot.Lstat("other.mp3")
-	err = m.copyMove(context.Background(), inRoot, outRoot, "other.mp3", "Other/existing.mp3", sfi2)
+	err = m.copyMove(context.Background(), inRoot, outRoot, "other.mp3", "Other/existing.mp3", sfi2, true)
 	if !errors.Is(err, ErrDestinationExists) {
 		t.Fatalf("copy collision err=%v", err)
 	}
@@ -217,7 +217,7 @@ func TestCopyMoveCanceledAndSourceChanged(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := m.copyMove(ctx, inRoot, outRoot, "ep.mp3", "Show/ep.mp3", sfi); !errors.Is(err, context.Canceled) {
+	if err := m.copyMove(ctx, inRoot, outRoot, "ep.mp3", "Show/ep.mp3", sfi, true); !errors.Is(err, context.Canceled) {
 		t.Fatalf("err=%v, want canceled", err)
 	}
 	if _, err := os.Stat(filepath.Join(in, "ep.mp3")); err != nil {
@@ -228,10 +228,32 @@ func TestCopyMoveCanceledAndSourceChanged(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(in, "ep.mp3"), []byte("changed-content"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.copyMove(context.Background(), inRoot, outRoot, "ep.mp3", "Show/ep.mp3", sfi); err == nil {
+	if err := m.copyMove(context.Background(), inRoot, outRoot, "ep.mp3", "Show/ep.mp3", sfi, true); err == nil {
 		t.Fatal("expected source-changed error")
 	}
 	if _, err := os.Stat(filepath.Join(out, "Show/ep.mp3")); !os.IsNotExist(err) {
 		t.Fatal("destination created despite source change")
+	}
+}
+
+func TestMoveNoMetaSkipsModeChange(t *testing.T) {
+	in := t.TempDir()
+	out := t.TempDir()
+	writeFile(t, in, "ep.mp3", "x")
+	if err := os.Chmod(filepath.Join(in, "ep.mp3"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	inRoot := openRoot(t, in)
+	outRoot := openRoot(t, out)
+	m := New(0o664, 0o775, os.Geteuid(), os.Getegid())
+	if err := m.MoveNoMeta(context.Background(), inRoot, outRoot, "ep.mp3", "Quarantine/ep.mp3"); err != nil {
+		t.Fatalf("MoveNoMeta: %v", err)
+	}
+	fi, err := os.Stat(filepath.Join(out, "Quarantine/ep.mp3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode = %v, want unchanged 0600", fi.Mode().Perm())
 	}
 }

@@ -278,7 +278,7 @@ func (p *Processor) handleExisting(ctx context.Context, res Result, relPath, des
 		res.Reason = "cannot choose conflict path: " + err.Error()
 		return res, err
 	}
-	if err := p.Mover.Move(ctx, p.Inbox, p.Inbox, relPath, conflictRel); err != nil {
+	if err := p.Mover.MoveNoMeta(ctx, p.Inbox, p.Inbox, relPath, conflictRel); err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return res, err
 		}
@@ -331,7 +331,7 @@ func (p *Processor) fail(ctx context.Context, res Result, reason string, cause e
 		res.Outcome = OutcomeFailed
 		return res, err
 	}
-	if err := p.Mover.Move(ctx, p.Inbox, p.Inbox, relPath, failedRel); err != nil {
+	if err := p.Mover.MoveNoMeta(ctx, p.Inbox, p.Inbox, relPath, failedRel); err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return res, err
 		}
