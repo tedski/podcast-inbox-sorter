@@ -35,6 +35,9 @@ func renameNoReplaceDirfd(srcRoot, srcRel, dstRoot, dstRel string) (handled bool
 	if errors.Is(err, unix.EEXIST) || errors.Is(err, unix.ENOTEMPTY) {
 		return true, ErrDestinationExists
 	}
+	if errors.Is(err, unix.EXDEV) {
+		return true, ErrCrossDevice
+	}
 	if errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOTSUP) || errors.Is(err, unix.EOPNOTSUPP) {
 		return false, nil
 	}

@@ -20,6 +20,14 @@ import (
 // The caller must re-run its duplicate/conflict decision without overwriting.
 var ErrDestinationExists = errors.New("destination already exists")
 
+// ErrCrossDevice indicates rename/link failed with EXDEV (for example two
+// bind mounts of the same filesystem inside a container). The mover falls back
+// to the copy-verify-rename-remove path.
+var ErrCrossDevice = errors.New("cross-device link")
+
+// renameFn is a test hook around the platform no-replace rename primitive.
+var renameFn = renameNoReplaceDirfd
+
 // Mover performs safe file moves and metadata application.
 type Mover struct {
 	FileMode os.FileMode
@@ -239,7 +247,15 @@ func (m *Mover) move(ctx context.Context, srcRoot, dstRoot *os.Root, srcRel, dst
 				return err
 			}
 		}
-		return m.rename(ctx, srcRoot, dstRoot, srcRel, dstRel)
+		err := m.rename(ctx, srcRoot, dstRoot, srcRel, dstRel)
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, ErrCrossDevice) {
+			return err
+		}
+		// Same st_dev but different mount points (common with container bind
+		// mounts): fall through to the copy path.
 	}
 	if !sfi.Mode().IsRegular() {
 		return fmt.Errorf("cannot copy non-regular file %q across filesystems", srcRel)
@@ -251,7 +267,7 @@ func (m *Mover) rename(ctx context.Context, srcRoot, dstRoot *os.Root, srcRel, d
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	handled, err := renameNoReplaceDirfd(srcRoot.Name(), srcRel, dstRoot.Name(), dstRel)
+	handled, err := renameFn(srcRoot.Name(), srcRel, dstRoot.Name(), dstRel)
 	if err != nil {
 		return err
 	}
@@ -268,6 +284,9 @@ func linkNoReplace(srcRoot, dstRoot *os.Root, srcRel, dstRel string) error {
 	if err := os.Link(src, dst); err != nil {
 		if errors.Is(err, os.ErrExist) {
 			return ErrDestinationExists
+		}
+		if errors.Is(err, syscall.EXDEV) {
+			return ErrCrossDevice
 		}
 		return fmt.Errorf("link %q -> %q: %w", srcRel, dstRel, err)
 	}

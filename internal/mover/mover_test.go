@@ -257,3 +257,32 @@ func TestMoveNoMetaSkipsModeChange(t *testing.T) {
 		t.Errorf("mode = %v, want unchanged 0600", fi.Mode().Perm())
 	}
 }
+
+func TestMoveFallsBackToCopyOnCrossDeviceRename(t *testing.T) {
+	in := t.TempDir()
+	out := t.TempDir()
+	writeFile(t, in, "ep.mp3", "cross-device")
+	inRoot := openRoot(t, in)
+	outRoot := openRoot(t, out)
+	m := New(0o664, 0o775, os.Geteuid(), os.Getegid())
+
+	old := renameFn
+	renameFn = func(srcRoot, srcRel, dstRoot, dstRel string) (bool, error) {
+		if srcRoot != dstRoot {
+			return true, ErrCrossDevice
+		}
+		return old(srcRoot, srcRel, dstRoot, dstRel)
+	}
+	defer func() { renameFn = old }()
+
+	if err := m.Move(context.Background(), inRoot, outRoot, "ep.mp3", "Show/ep.mp3"); err != nil {
+		t.Fatalf("Move with EXDEV: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(out, "Show/ep.mp3"))
+	if err != nil || string(data) != "cross-device" {
+		t.Fatalf("dest data=%q err=%v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(in, "ep.mp3")); !os.IsNotExist(err) {
+		t.Fatalf("source still exists after EXDEV fallback: %v", err)
+	}
+}
