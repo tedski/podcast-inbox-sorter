@@ -69,16 +69,18 @@ jobs:
           fi
           tmp="$(mktemp -d)"
           trap 'docker rm -f podcast-sorter-ci >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
+          uid="$(id -u)"
+          gid="$(id -g)"
           mkdir -p "$tmp/inbox" "$tmp/outbox"
           chmod 777 "$tmp" "$tmp/inbox" "$tmp/outbox"
           cid="$(docker run -d --name podcast-sorter-ci \
             --read-only --tmpfs /tmp:rw,size=16m \
             --cap-drop ALL --security-opt no-new-privileges:true \
-            --user 65532:65532 \
+            --user "${uid}:${gid}" \
             --health-interval=1s --health-timeout=2s --health-start-period=1s --health-retries=5 \
             -e INBOX_DIR=/inbox -e OUTBOX_DIR=/outbox \
             -e SETTLE_SECONDS=0.1 -e RESCAN_SECONDS=0.2 \
-            -e TARGET_UID=65532 -e TARGET_GID=65532 \
+            -e TARGET_UID="${uid}" -e TARGET_GID="${gid}" \
             -e HEALTHCHECK_FILE=/tmp/podcast-sorter-heartbeat \
             -v "$tmp/inbox:/inbox" -v "$tmp/outbox:/outbox" \
             podcast-inbox-sorter:ci)"
