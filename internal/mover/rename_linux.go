@@ -21,12 +21,12 @@ func renameNoReplaceDirfd(srcRoot, srcRel, dstRoot, dstRel string) (handled bool
 	if err != nil {
 		return true, err
 	}
-	defer unix.Close(srcDirfd)
+	defer func() { _ = unix.Close(srcDirfd) }()
 	dstDirfd, err := openDirNoSymlink(dstRoot, dstDirRel)
 	if err != nil {
 		return true, err
 	}
-	defer unix.Close(dstDirfd)
+	defer func() { _ = unix.Close(dstDirfd) }()
 
 	err = unix.Renameat2(srcDirfd, strings.TrimSuffix(srcBase, "/"), dstDirfd, strings.TrimSuffix(dstBase, "/"), unix.RENAME_NOREPLACE)
 	if err == nil {
@@ -58,11 +58,11 @@ func openDirNoSymlink(root, relDir string) (int, error) {
 			continue
 		}
 		if comp == ".." {
-			unix.Close(fd)
+			_ = unix.Close(fd)
 			return -1, fmt.Errorf("refusing traversal in %q", relDir)
 		}
 		next, err := unix.Openat(fd, comp, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-		unix.Close(fd)
+		_ = unix.Close(fd)
 		if err != nil {
 			return -1, fmt.Errorf("open directory component %q: %w", comp, err)
 		}
