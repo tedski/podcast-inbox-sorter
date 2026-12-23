@@ -284,5 +284,17 @@ func parseMode(key, raw string) (os.FileMode, error) {
 	if v > 0o7777 {
 		return 0, fmt.Errorf("invalid %s %q: out of range", key, raw)
 	}
-	return os.FileMode(v), nil
+	// Convert the Unix special bits (setuid/setgid/sticky) to Go's high
+	// FileMode bits; os.Chmod only honors ModeSetuid/ModeSetgid/ModeSticky.
+	fm := os.FileMode(v & 0o777)
+	if v&0o4000 != 0 {
+		fm |= os.ModeSetuid
+	}
+	if v&0o2000 != 0 {
+		fm |= os.ModeSetgid
+	}
+	if v&0o1000 != 0 {
+		fm |= os.ModeSticky
+	}
+	return fm, nil
 }

@@ -31,8 +31,8 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.DestTemplate != DefaultDestTemplate || cfg.ParsedTemplate == nil {
 		t.Errorf("template = %q", cfg.DestTemplate)
 	}
-	if cfg.FileMode != 0o664 || cfg.DirMode != 0o2775 {
-		t.Errorf("modes = %o %o", cfg.FileMode, cfg.DirMode)
+	if cfg.FileMode != 0o664 || cfg.DirMode != 0o775|os.ModeSetgid {
+		t.Errorf("modes = %v %v (dir mode should include setgid)", cfg.FileMode, cfg.DirMode)
 	}
 	if cfg.LogFormat != "json" || cfg.LogLevel != "info" || cfg.DryRun {
 		t.Errorf("log/dryrun = %q %q %v", cfg.LogFormat, cfg.LogLevel, cfg.DryRun)
@@ -82,7 +82,7 @@ func TestLoadOverrides(t *testing.T) {
 		t.Errorf("target = %d:%d set=%v/%v", cfg.TargetUID, cfg.TargetGID, cfg.TargetUIDSet, cfg.TargetGIDSet)
 	}
 	if cfg.FileMode != 0o644 || cfg.DirMode != 0o755 {
-		t.Errorf("modes = %o %o", cfg.FileMode, cfg.DirMode)
+		t.Errorf("modes = %v %v", cfg.FileMode, cfg.DirMode)
 	}
 	if cfg.OTelEndpoint != "http://127.0.0.1:14317" || cfg.OTelInsecure || cfg.OTelBSPMaxQueue != 100 {
 		t.Errorf("otel = %+v", cfg)
