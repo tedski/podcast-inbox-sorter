@@ -134,10 +134,16 @@ func TestTrackerStability(t *testing.T) {
 		t.Fatal("not stable after second settle window")
 	}
 
+	if age := tr.OldestAge(); age != 21*time.Second {
+		t.Errorf("OldestAge = %v, want 21s", age)
+	}
 	// Prune drops missing files; Reset forces re-settling.
 	tr.Prune(map[string]bool{})
 	if tr.Len() != 0 {
 		t.Fatalf("Len = %d after prune", tr.Len())
+	}
+	if age := tr.OldestAge(); age != 0 {
+		t.Errorf("OldestAge after prune = %v, want 0", age)
 	}
 	now = now.Add(time.Second)
 	tr.Observe("b.mp3", 1, mtime)

@@ -106,9 +106,10 @@ func Scan(root *os.Root, fn func(Entry) error) error {
 }
 
 type candidate struct {
-	size    int64
-	modTime time.Time
-	since   time.Time
+	size      int64
+	modTime   time.Time
+	since     time.Time
+	firstSeen time.Time
 }
 
 // Tracker tracks size/mtime stability across a settle window.
@@ -142,7 +143,7 @@ func (t *Tracker) Observe(rel string, size int64, modTime time.Time) (stable boo
 	now := t.now()
 	c, ok := t.candidates[rel]
 	if !ok {
-		t.candidates[rel] = &candidate{size: size, modTime: modTime, since: now}
+		t.candidates[rel] = &candidate{size: size, modTime: modTime, since: now, firstSeen: now}
 		return t.settle <= 0, true
 	}
 	if c.size != size || !c.modTime.Equal(modTime) {
@@ -184,6 +185,25 @@ func (t *Tracker) Settling() int {
 		}
 	}
 	return n
+}
+
+// OldestAge returns the age of the oldest tracked candidate based on when it
+// was first observed, or 0 when no candidates are tracked.
+func (t *Tracker) OldestAge() time.Duration {
+	if len(t.candidates) == 0 {
+		return 0
+	}
+	now := t.now()
+	var oldest time.Time
+	for _, c := range t.candidates {
+		if oldest.IsZero() || c.firstSeen.Before(oldest) {
+			oldest = c.firstSeen
+		}
+	}
+	if oldest.IsZero() || now.Before(oldest) {
+		return 0
+	}
+	return now.Sub(oldest)
 }
 
 // NextCheck returns the shortest positive delay until a tracked candidate can
