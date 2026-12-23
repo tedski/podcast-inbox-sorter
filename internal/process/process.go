@@ -351,7 +351,8 @@ func (p *Processor) fail(ctx context.Context, res Result, reason string, cause e
 		res.Reason = reason + "; failed to write reason sidecar: " + werr.Error()
 		return res, werr
 	}
-	if _, werr := f.WriteString(content); werr == nil {
+	_, werr = f.WriteString(content)
+	if werr == nil {
 		werr = f.Sync()
 	}
 	if cerr := f.Close(); werr == nil {

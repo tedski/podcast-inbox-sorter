@@ -83,14 +83,14 @@ func TestAppEmitsTraceLogsAndMetrics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tel.Shutdown(context.Background())
+	defer func() { _ = tel.Shutdown(context.Background()) }()
 
 	a, err := New(cfg, tel.Logger)
 	if err != nil {
 		t.Fatal(err)
 	}
 	a.SetTelemetry(tel)
-	defer a.Close()
+	defer func() { _ = a.Close() }()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -233,7 +233,7 @@ func TestAppProcessesWithUnreachableTelemetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.SetTelemetry(tel)
-	defer a.Close()
+	defer func() { _ = a.Close() }()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})

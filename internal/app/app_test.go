@@ -261,10 +261,13 @@ func TestAppRestartCompletesBatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer a2.Close()
+	defer func() { _ = a2.Close() }()
 	ctx2, cancel2 := context.WithCancel(context.Background())
-	done2 := make(chan error, 1)
-	go func() { done2 <- a2.Run(ctx2) }()
+	done2 := make(chan struct{})
+	go func() {
+		_ = a2.Run(ctx2)
+		close(done2)
+	}()
 	defer func() {
 		cancel2()
 		select {

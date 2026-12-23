@@ -44,7 +44,7 @@ func TestLoggerTraceAndSpanIDs(t *testing.T) {
 	logger := NewLogger(cfg, buf)
 
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSampler(sdktrace.AlwaysSample()))
-	defer tp.Shutdown(context.Background())
+	defer func() { _ = tp.Shutdown(context.Background()) }()
 	tracer := tp.Tracer("test")
 	ctx, span := tracer.Start(context.Background(), "test_span")
 	logger.InfoContext(ctx, "hello", "event", "test")

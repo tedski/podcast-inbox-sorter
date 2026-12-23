@@ -159,7 +159,7 @@ func HashFile(root *os.Root, rel string) (int64, [32]byte, error) {
 	if err != nil {
 		return 0, zero, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	h := sha256.New()
 	n, err := io.Copy(h, f)
 	if err != nil {
@@ -305,7 +305,7 @@ func (m *Mover) copyMove(ctx context.Context, srcRoot, dstRoot *os.Root, srcRel,
 	if err != nil {
 		return fmt.Errorf("open source: %w", err)
 	}
-	defer src.Close()
+	defer func() { _ = src.Close() }()
 
 	tempRel := TempRel(srcRel, dstRel)
 	// Remove a stale temp from an interrupted earlier attempt.

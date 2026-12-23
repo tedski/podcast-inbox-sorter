@@ -55,7 +55,7 @@ func run(args []string) int {
 	a, err := app.New(cfg, logger)
 	if err != nil {
 		logger.Error("startup failed", "error", err)
-		shutdownTelemetry(tel)
+		_ = shutdownTelemetry(tel)
 		return 1
 	}
 	a.SetTelemetry(tel)
@@ -76,7 +76,7 @@ func run(args []string) int {
 		ln, lerr := net.Listen("tcp", cfg.MetricsAddr)
 		if lerr != nil {
 			logger.Error("metrics listen failed", "error", lerr, "addr", cfg.MetricsAddr)
-			shutdownTelemetry(tel)
+			_ = shutdownTelemetry(tel)
 			return 1
 		}
 		srv = &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}

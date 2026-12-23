@@ -150,7 +150,7 @@ func (a *App) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer w.Close()
+	defer func() { _ = w.Close() }()
 
 	workers := a.Cfg.Workers
 	if workers < 1 {

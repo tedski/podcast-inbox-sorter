@@ -81,7 +81,7 @@ func extractMP3(path string) (Tags, error) {
 	if err != nil {
 		return Tags{}, fmt.Errorf("%w: open: %v", ErrCorrupt, err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	validAudio := false
 	start := make([]byte, 3)
@@ -128,7 +128,7 @@ func extractM4A(path string) (Tags, error) {
 	if err != nil {
 		return Tags{}, fmt.Errorf("%w: open: %v", ErrCorrupt, err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	head := make([]byte, 12)
 	n, _ := io.ReadFull(f, head)

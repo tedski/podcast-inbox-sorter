@@ -76,7 +76,7 @@ func TestScanSkipsIgnoredAndSymlinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer r.Close()
+	defer func() { _ = r.Close() }()
 	var got []string
 	err = Scan(r, func(e Entry) error {
 		got = append(got, e.RelPath)
@@ -162,7 +162,7 @@ func TestWatcherSeesNewFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer w.Close()
+	defer func() { _ = w.Close() }()
 
 	if err := os.WriteFile(filepath.Join(root, "new.mp3"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
@@ -186,7 +186,7 @@ func TestWatcherIgnoresReservedDirAttributes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer w.Close()
+	defer func() { _ = w.Close() }()
 	if w.IsEventRelevant(filepath.Join(root, "_failed", "x.mp3")) {
 		t.Error("reserved _failed event should not be relevant")
 	}
