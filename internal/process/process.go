@@ -13,6 +13,11 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
+
 	"github.com/tedski/podcast-inbox-sorter/internal/config"
 	"github.com/tedski/podcast-inbox-sorter/internal/fields"
 	"github.com/tedski/podcast-inbox-sorter/internal/inbox"
@@ -38,13 +43,16 @@ const (
 
 // Result describes the outcome of processing one file.
 type Result struct {
-	Outcome     Outcome
-	Source      string // relative to inbox
-	Destination string // intended destination relative to outbox
-	MovedTo     string // actual path for conflict/failed; same as Destination when moved
-	Reason      string
-	Bytes       int64
-	DryRun      bool
+	Outcome      Outcome
+	Source       string // relative to inbox
+	Destination  string // intended destination relative to outbox
+	MovedTo      string // actual path for conflict/failed; same as Destination when moved
+	Reason       string
+	Bytes        int64
+	SourceSize   int64
+	ShowName     string
+	EpisodeTitle string
+	DryRun       bool
 }
 
 // Processor handles files in one inbox/outbox pair.
@@ -55,6 +63,16 @@ type Processor struct {
 	Inbox  *os.Root
 	Outbox *os.Root
 	Now    func() time.Time
+	Tracer trace.Tracer
+}
+
+var noopTracer = noop.NewTracerProvider().Tracer("podcast-inbox-sorter")
+
+func (p *Processor) tracer() trace.Tracer {
+	if p.Tracer != nil {
+		return p.Tracer
+	}
+	return noopTracer
 }
 
 // New creates a Processor.
@@ -85,9 +103,9 @@ func (p *Processor) now() time.Time {
 }
 
 // Process handles relPath (slash-separated relative to INBOX_DIR).
-func (p *Processor) Process(ctx context.Context, relPath string) (Result, error) {
+func (p *Processor) Process(ctx context.Context, relPath string) (res Result, retErr error) {
 	relPath = filepath.ToSlash(filepath.Clean(relPath))
-	res := Result{Source: relPath, DryRun: p.Cfg.DryRun}
+	res = Result{Source: relPath, DryRun: p.Cfg.DryRun}
 	if err := ctx.Err(); err != nil {
 		return res, err
 	}
@@ -106,6 +124,7 @@ func (p *Processor) Process(ctx context.Context, relPath string) (Result, error)
 	if !exists {
 		return res, os.ErrNotExist
 	}
+	res.SourceSize = sfi.Size()
 	res.Bytes = sfi.Size()
 	if !sfi.Mode().IsRegular() {
 		reason := "not a regular file"
@@ -115,8 +134,12 @@ func (p *Processor) Process(ctx context.Context, relPath string) (Result, error)
 	}
 
 	absSource := filepath.Join(p.Inbox.Name(), filepath.FromSlash(relPath))
+	extractCtx, extractSpan := p.tracer().Start(ctx, "extract_tags",
+		trace.WithAttributes(attribute.String("podcast.source_path", relPath)))
 	t, err := p.Tags.Extract(absSource)
 	if err != nil {
+		recordSpanError(extractSpan, err)
+		extractSpan.End()
 		reason := "metadata extraction failed"
 		switch {
 		case errors.Is(err, tags.ErrUnsupported):
@@ -131,6 +154,8 @@ func (p *Processor) Process(ctx context.Context, relPath string) (Result, error)
 		}
 		return p.fail(ctx, res, res.Reason, err)
 	}
+	extractSpan.End()
+	_ = extractCtx
 
 	f := fields.Resolve(t, relPath, sfi.ModTime())
 	destSlash, err := p.Cfg.ParsedTemplate.Render(f)
@@ -145,28 +170,52 @@ func (p *Processor) Process(ctx context.Context, relPath string) (Result, error)
 		return p.fail(ctx, res, res.Reason, nil)
 	}
 	res.Destination = destSlash
+	res.ShowName = f.Show
+	res.EpisodeTitle = f.Title
+
+	moveCtx, moveSpan := p.tracer().Start(ctx, "move",
+		trace.WithAttributes(
+			attribute.String("podcast.source_path", relPath),
+			attribute.String("podcast.destination_path", destSlash),
+		))
+	defer func() {
+		moveSpan.SetAttributes(
+			attribute.String("podcast.outcome", string(res.Outcome)),
+			attribute.String("podcast.reason", res.Reason),
+			attribute.String("podcast.moved_to", res.MovedTo),
+			attribute.Int64("podcast.bytes", res.Bytes),
+		)
+		if retErr != nil {
+			recordSpanError(moveSpan, retErr)
+		} else if res.Outcome == OutcomeFailed || res.Outcome == OutcomeWouldFail {
+			if res.Reason != "" {
+				recordSpanError(moveSpan, errors.New(res.Reason))
+			}
+		}
+		moveSpan.End()
+	}()
 
 	// Collision/duplicate decision loop (handles a race where the destination
 	// appears between check and Move).
 	for attempt := 0; attempt < 4; attempt++ {
-		if err := ctx.Err(); err != nil {
+		if err := moveCtx.Err(); err != nil {
 			return res, err
 		}
 		dfi, dexists, err := lstatNoSymlink(p.Outbox, destSlash)
 		if err != nil {
 			res.Outcome = outcomeForFail(p.Cfg.DryRun)
 			res.Reason = "cannot inspect destination: " + err.Error()
-			return p.fail(ctx, res, res.Reason, err)
+			return p.fail(moveCtx, res, res.Reason, err)
 		}
 		if dexists {
-			return p.handleExisting(ctx, res, relPath, destSlash, dfi)
+			return p.handleExisting(moveCtx, res, relPath, destSlash, dfi)
 		}
 		if p.Cfg.DryRun {
 			res.Outcome = OutcomeWouldMove
 			res.MovedTo = destSlash
 			return res, nil
 		}
-		err = p.Mover.Move(ctx, p.Inbox, p.Outbox, relPath, destSlash)
+		err = p.Mover.Move(moveCtx, p.Inbox, p.Outbox, relPath, destSlash)
 		if err == nil {
 			p.cleanupEmptyParents(relPath)
 			res.Outcome = OutcomeMoved
@@ -181,11 +230,11 @@ func (p *Processor) Process(ctx context.Context, relPath string) (Result, error)
 		}
 		res.Outcome = outcomeForFail(p.Cfg.DryRun)
 		res.Reason = "move failed: " + err.Error()
-		return p.fail(ctx, res, res.Reason, err)
+		return p.fail(moveCtx, res, res.Reason, err)
 	}
 	res.Outcome = outcomeForFail(p.Cfg.DryRun)
 	res.Reason = "destination repeatedly appeared during placement"
-	return p.fail(ctx, res, res.Reason, nil)
+	return p.fail(moveCtx, res, res.Reason, nil)
 }
 
 func (p *Processor) handleExisting(ctx context.Context, res Result, relPath, destSlash string, dfi os.FileInfo) (Result, error) {
@@ -423,4 +472,12 @@ func lstatNoSymlink(root *os.Root, rel string) (os.FileInfo, bool, error) {
 		}
 	}
 	return nil, false, nil
+}
+
+func recordSpanError(span trace.Span, err error) {
+	if span == nil || err == nil {
+		return
+	}
+	span.RecordError(err)
+	span.SetStatus(codes.Error, err.Error())
 }
