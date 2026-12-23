@@ -21,9 +21,6 @@ jobs:
     name: Auto-merge low-risk updates
     runs-on: ubuntu-24.04
     if: ${{ github.actor == 'dependabot[bot]' }}
-    permissions:
-      contents: write
-      pull-requests: write
     steps:
       - name: Fetch Dependabot metadata
         id: metadata
