@@ -55,11 +55,12 @@ func startApp(t *testing.T, env map[string]string) *testApp {
 		t.Fatal(err)
 	}
 	base := map[string]string{
-		"INBOX_DIR":      inboxDir,
-		"OUTBOX_DIR":     outboxDir,
-		"SETTLE_SECONDS": "0.05",
-		"RESCAN_SECONDS": "0.05",
-		"WORKERS":        "1",
+		"INBOX_DIR":        inboxDir,
+		"OUTBOX_DIR":       outboxDir,
+		"SETTLE_SECONDS":   "0.05",
+		"RESCAN_SECONDS":   "0.05",
+		"WORKERS":          "1",
+		"HEALTHCHECK_FILE": filepath.Join(root, "heartbeat"),
 	}
 	for k, v := range env {
 		base[k] = v
