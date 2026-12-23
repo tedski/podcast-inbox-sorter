@@ -12,6 +12,8 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+	// Embed the IANA timezone database so TZ works in distroless images.
+	_ "time/tzdata"
 
 	"github.com/tedski/podcast-inbox-sorter/internal/app"
 	"github.com/tedski/podcast-inbox-sorter/internal/config"
