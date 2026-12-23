@@ -114,8 +114,8 @@ func TestAppEmitsTraceLogsAndMetrics(t *testing.T) {
 	want := "Adyashanti/Redemptive Love Study Course/02 Redemptive Love - Session 1.mp3"
 	waitFor(t, 5*time.Second, func() bool {
 		_, err := os.Stat(filepath.Join(outboxDir, filepath.FromSlash(want)))
-		return err == nil
-	}, "moved file")
+		return err == nil && strings.Contains(logs.String(), `"event":"moved"`)
+	}, "moved file and decision log")
 
 	// Flush traces and verify span tree/attributes.
 	fctx, fcancel := context.WithTimeout(context.Background(), 5*time.Second)

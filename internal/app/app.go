@@ -176,10 +176,13 @@ func (a *App) Run(ctx context.Context) error {
 					start := time.Now()
 					res, perr := a.Proc.Process(j.ctx, j.rel)
 					dur := time.Since(start)
-					a.logResult(j.ctx, res, perr)
+					// End the trace before emitting the decision log so a visible
+					// "moved" log line guarantees the trace spans are complete
+					// (the span context remains available in ctx for trace_id).
 					if j.tr != nil {
 						a.finishTrace(j.tr, res, perr)
 					}
+					a.logResult(j.ctx, res, perr)
 					a.recordMetrics(res, dur)
 					reset := perr != nil && !errors.Is(perr, context.Canceled) && !errors.Is(perr, context.DeadlineExceeded)
 					select {
