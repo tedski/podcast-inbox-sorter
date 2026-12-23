@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint-test:
+    name: Lint & Test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      # Pinned to commit SHAs (see tags in comments) per repository policy.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Check formatting
+        run: |
+          unformatted="$(gofmt -l cmd internal)"
+          if [ -n "$unformatted" ]; then
+            echo "Files need gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+      - name: Vet
+        run: go vet ./...
+      - name: Lint
+        uses: golangci/golangci-lint-action@8f25b365ccfb0031033010d663245469e2b1e7f7 # v10.0.0
+        with:
+          version: v2.16.0
+      - name: Test
+        run: go test -race -count=1 ./...
+
+  docker-build:
+    name: Docker build
+    runs-on: ubuntu-24.04
+    needs: lint-test
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build image (no push)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: false
+          load: true
+          platforms: linux/amd64
+          tags: podcast-inbox-sorter:ci
+          build-args: VERSION=ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Smoke test image as non-root
+        run: |
+          set -euo pipefail
+          user="$(docker image inspect podcast-inbox-sorter:ci --format '{{.Config.User}}')"
+          if [ -z "$user" ] || [ "$user" = "0" ] || [ "$user" = "0:0" ] || [ "$user" = "root" ]; then
+            echo "image must run as non-root, got user=$user"
+            exit 1
+          fi
+          tmp="$(mktemp -d)"
+          trap 'docker rm -f podcast-sorter-ci >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
+          mkdir -p "$tmp/inbox" "$tmp/outbox"
+          chmod 777 "$tmp" "$tmp/inbox" "$tmp/outbox"
+          cid="$(docker run -d --name podcast-sorter-ci \
+            --read-only --tmpfs /tmp:rw,size=16m \
+            --cap-drop ALL --security-opt no-new-privileges:true \
+            --user 65532:65532 \
+            --health-interval=1s --health-timeout=2s --health-start-period=1s --health-retries=5 \
+            -e INBOX_DIR=/inbox -e OUTBOX_DIR=/outbox \
+            -e SETTLE_SECONDS=0.1 -e RESCAN_SECONDS=0.2 \
+            -e TARGET_UID=65532 -e TARGET_GID=65532 \
+            -e HEALTHCHECK_FILE=/tmp/podcast-sorter-heartbeat \
+            -v "$tmp/inbox:/inbox" -v "$tmp/outbox:/outbox" \
+            podcast-inbox-sorter:ci)"
+          cp internal/tags/testdata/tagged.mp3 "$tmp/inbox/ep.mp3"
+          dest="$tmp/outbox/Adyashanti/Redemptive Love Study Course/02 Redemptive Love - Session 1.mp3"
+          for i in $(seq 1 60); do
+            if docker inspect --format '{{.State.Health.Status}}' "$cid" | grep -qx healthy && [ -f "$dest" ]; then
+              echo "container smoke test passed"
+              exit 0
+            fi
+            sleep 0.25
+          done
+          echo "container smoke test failed"
+          docker logs "$cid" || true
+          exit 1
